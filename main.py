@@ -30,8 +30,8 @@ MAX_TOOL_ROUNDS = 3
 
 # AUTH_MODE: "off"    = ignore tokens (rate limits still apply)
 #            "soft"   = verify tokens when sent, but still accept unverified requests (rollout)
-#            "strict" = real accounts REQUIRE a valid token
-AUTH_MODE = os.getenv("AUTH_MODE", "soft").lower()
+#            "strict" = real accounts REQUIRE a valid token (default, safest)
+AUTH_MODE = os.getenv("AUTH_MODE", "strict").lower()
 AUTH_VERIFY_URL = os.getenv("AUTH_VERIFY_URL", "")
 
 IP_PER_MIN = int(os.getenv("IP_PER_MIN", "12"))          # chat requests per IP per minute
@@ -44,9 +44,10 @@ GUEST_UPLOADS_PER_DAY = int(os.getenv("GUEST_UPLOADS_PER_DAY", "3"))
 USER_UPLOADS_PER_DAY = int(os.getenv("USER_UPLOADS_PER_DAY", "15"))
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
+# Only your own sites may call this API from a browser.
 ALLOWED_ORIGIN_REGEX = os.getenv(
     "ALLOWED_ORIGIN_REGEX",
-    r"https://([a-z0-9-]+\.)*(asksurf\.uk|base44\.app|base44\.com)",
+    r"https://((www\.)?asksurf\.org|asksurf\.base44\.app|([a-z0-9-]+\.)*base44\.com)",
 )
 
 app.add_middleware(
@@ -276,7 +277,9 @@ def prepare_chat(request: Request, body: dict) -> dict:
     cid = body.get("conversation_id") or body.get("session_id") or body.get("chat_id")
     if cid:
         owner = owner_of(cid)
-        if owner is not None and owner != identity:
+        # Anonymous "guest" callers share one identity, so they may never continue
+        # an existing conversation (they could otherwise join someone else's chat).
+        if owner is not None and (owner != identity or identity == "guest"):
             raise HTTPException(status_code=403, detail="This conversation belongs to someone else.")
 
     body["user_id"] = identity
@@ -462,7 +465,7 @@ def read_page(url: str) -> str:
 def build_system_prompt(user_name, location_data, web_search, response_style, custom_instructions):
     today = datetime.now(timezone.utc).strftime("%A, %d %B %Y")
     p = (
-        "You are Surf AI, a friendly and helpful assistant created by"
+        "You are Surf AI, a friendly and helpful assistant created by "
         "an AI/ML student at Aivancity. If a user asks who made you, say clearly "
         "that you were built by this student at Aivancity. "
         "PRIVACY: this project places a strong emphasis on user privacy. If users ask about data "
